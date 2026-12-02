@@ -1,0 +1,77 @@
+name: Swift codec
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        configuration: [debug, release]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: '6.1'
+      - run: swift test -c "${{ matrix.configuration }}"
+      - name: Check SwiftPM discovered every mapped test
+        if: runner.os == 'Linux' && matrix.configuration == 'debug'
+        run: |
+          swift test list --skip-build > "$RUNNER_TEMP/swift-tests.txt"
+          python3 Verification/coverage.py --test-list "$RUNNER_TEMP/swift-tests.txt"
+
+  upstream-coverage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: OxideAV/oxideav-mp3
+          ref: 9c8508ecef43080d155950c161bd7ab0dafff345
+          path: upstream
+      - run: python3 Verification/coverage.py --upstream upstream --details
+
+  same-host-parity:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: '6.1'
+      - run: rustup toolchain install 1.95 --profile minimal && rustup override set 1.95
+      - run: python3 Verification/parity.py
+
+  interoperability:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: '6.1'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg mpg123 lame
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg mpg123 lame
+      - run: rustup toolchain install 1.95 --profile minimal && rustup override set 1.95
+      - name: Generate independent documentation corpus
+        run: python3 Verification/generate_docs_corpus.py --output "$RUNNER_TEMP/oxideav-docs-replacement"
+      - name: Verify external programs and run integration tests
+        env:
+          OXIDEAV_MP3_REPLACEMENT_CORPUS: ${{ runner.temp }}/oxideav-docs-replacement
+          OXIDEAV_MP3_BLACKBOX: '1'
+          OXIDEAV_MP3_VALIDATOR_DECODE: 'ffmpeg -v error -y -i {IN} -c:a pcm_s16le {OUT}'
+        run: |
+          for tool in ffmpeg ffprobe mpg123 lame; do command -v "$tool"; done
+          swift test -c release

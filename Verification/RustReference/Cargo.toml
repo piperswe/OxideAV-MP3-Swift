@@ -1,0 +1,9 @@
+[package]
+name = "mp3-parity-reference"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+oxideav-core = "=0.1.43"
+oxideav-mp3 = "=0.1.4"
