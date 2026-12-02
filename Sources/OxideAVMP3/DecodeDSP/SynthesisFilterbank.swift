@@ -13,18 +13,12 @@ func synthesisCoefficient(_ i: Int, _ k: Int) -> Double {
     cos(Double(16 + i) * Double(2 * k + 1) * Double.pi / 64)
 }
 
-private let synthesisMatrix = (0..<32).flatMap { k in (0..<64).map { i in synthesisCoefficient(i, k) } }
+private let synthesisMatrix = SIMDTransformMatrix(inputs: 32, outputs: 64, coefficient: synthesisCoefficient)
 
 func synthRow(_ samples: [Double], _ state: inout SynthState) -> [Double] {
     state.position = (state.position + 1024 - 64) & 1023
     let position = state.position
-    var matrixed = [Double](repeating: 0, count: 64)
-    for k in 0..<32 {
-        for i in 0..<64 {
-            matrixed[i] += synthesisMatrix[k * 64 + i] * samples[k]
-        }
-    }
-    state.delay.replaceSubrange(position..<position + 64, with: matrixed)
+    synthesisMatrix.transform(samples, into: &state.delay, at: position)
 
     // Figure A.2. Each 64-element segment of U takes the first half of
     // one delay row and the second half of the following row.

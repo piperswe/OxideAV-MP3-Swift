@@ -59,11 +59,12 @@ final class IMDCTTests: XCTestCase {
         assertWindow(H.shortWindow, edge: 0.130526192, middle: 0.991444861)
     }
 
-    private func assertCosines(_ table: [Double], n: Int) {
+    private func assertCosines(_ table: SIMDTransformMatrix, n: Int) {
         for k in 0..<n/2 {
             for i in 0..<n {
                 let angle = Double.pi / Double(2 * n) * Double(2 * i + 1 + n/2) * Double(2 * k + 1)
-                XCTAssertEqual(table[k * n + i].bitPattern, cos(angle).bitPattern)
+                let packed = table.coefficients[(i / 4) * (n / 2) + k]
+                XCTAssertEqual(packed[i % 4].bitPattern, cos(angle).bitPattern)
             }
         }
     }

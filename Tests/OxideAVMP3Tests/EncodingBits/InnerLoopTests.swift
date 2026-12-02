@@ -102,6 +102,15 @@ final class InnerLoopTests: XCTestCase {
         for amp: Float in [0, 0.5, 5, 50, 500, 5000, 50000] { try checkClamp(flat(amp), gc, sf) }
     }
 
+    func testMagnitudeClampPreservesFiniteLinesInBandWithOverflow() throws {
+        var spectrum = flat(0)
+        spectrum[0] = -1
+        spectrum[1] = .greatestFiniteMagnitude
+        spectrum[2] = .infinity
+        spectrum[3] = .nan
+        try checkClamp(spectrum, gc, sf)
+    }
+
     // upstream-test: src/inner_loop_tests.rs::larger_target_yields_larger_gain
     func test_larger_target_yields_larger_gain() throws {
         let gains = [1, 10, 100, 1000, 10000, 100000, 1e6].map { clamp(flat($0)).globalGain }

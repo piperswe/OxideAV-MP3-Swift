@@ -31,8 +31,7 @@ struct GainSearch {
 
     func overReach(at gain: Int, limit: Int) -> Bool {
         peaks.contains { peak, band in
-            let step = exp2(Float(gain - 210 - 8 * band.subblockGain) * 0.25) * band.scale
-            return quantizeLine(peak, step) > limit
+            quantizeLine(peak, band.step(at: gain)) > limit
         }
     }
 

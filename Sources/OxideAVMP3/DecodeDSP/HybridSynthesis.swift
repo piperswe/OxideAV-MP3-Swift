@@ -45,23 +45,19 @@ enum HybridTransform {
         return cos(scale * Double(2 * i + 1 + n / 2) * Double(2 * k + 1))
     }
 
-    // Coefficients for each input line occupy a contiguous row.
-    private static func cosines(_ n: Int) -> [Double] {
-        (0..<n / 2).flatMap { k in (0..<n).map { i in cosine(n, i, k) } }
+    private static func cosines(_ n: Int) -> SIMDTransformMatrix {
+        SIMDTransformMatrix(inputs: n / 2, outputs: n) { i, k in cosine(n, i, k) }
     }
 
     static func imdct(_ coefficients: [Double]) -> [Double] {
         let n = coefficients.count * 2
-        let table: [Double]
-        switch n {
-        case 36: table = longCosines
-        case 12: table = shortCosines
-        default: table = cosines(n)
-        }
         var output = [Double](repeating: 0, count: n)
-        for (k, x) in coefficients.enumerated() {
-            for i in output.indices {
-                output[i] += x * table[k * n + i]
+        switch n {
+        case 36: longCosines.transform(coefficients, into: &output)
+        case 12: shortCosines.transform(coefficients, into: &output)
+        default:
+            for (k, x) in coefficients.enumerated() {
+                for i in output.indices { output[i] += x * cosine(n, i, k) }
             }
         }
         return output

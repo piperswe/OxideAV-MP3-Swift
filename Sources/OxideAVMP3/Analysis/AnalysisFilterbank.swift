@@ -8,9 +8,7 @@ struct AnalysisState {
         cos(Double(2 * subband + 1) * Double(foldedIndex - 16) * Double.pi / 64)
     }
 
-    private static let matrix = (0..<64).map { index in
-        (0..<32).map { subband in coefficient(subband, index) }
-    }
+    private static let matrix = SIMDTransformMatrix(inputs: 64, outputs: 32, coefficient: coefficient)
 
     mutating func analyzeRow(_ pcm: [Double]) -> [Double] {
         precondition(pcm.count == 32)
@@ -23,10 +21,7 @@ struct AnalysisState {
             }
         }
         var subbands = [Double](repeating: 0, count: 32)
-        for (k, value) in folded.enumerated() {
-            let row = Self.matrix[k]
-            for sb in 0..<32 { subbands[sb] += row[sb] * value }
-        }
+        Self.matrix.transform(folded, into: &subbands)
         return subbands
     }
 

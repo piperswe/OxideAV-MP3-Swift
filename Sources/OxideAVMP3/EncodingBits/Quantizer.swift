@@ -16,6 +16,10 @@ struct QuantizationBand {
     let range: Range<Int>
     let scale: Float
     let subblockGain: Int
+
+    func step(at gain: Int) -> Float {
+        exp2(Float(gain - 210 - 8 * subblockGain) * 0.25) * scale
+    }
 }
 
 private func quantizationBands(
@@ -64,7 +68,7 @@ struct SpectralQuantizer {
     func lines(at gain: Int) -> [Int] {
         var result = [Int](repeating: 0, count: 576)
         for band in bands {
-            let step = exp2(Float(gain - 210 - 8 * band.subblockGain) * 0.25) * band.scale
+            let step = band.step(at: gain)
             for i in band.range { result[i] = quantizeLine(spectrum[i], step) }
         }
         return result
@@ -152,11 +156,27 @@ struct InnerLoopResult {
 }
 
 private func firstGain(limit: Int, quantizer: SpectralQuantizer) -> Int {
+    // Every line in a band shares a step, so its largest finite magnitude decides the clamp.
+    let peaks = quantizer.bands.map { band in
+        quantizer.spectrum[band.range].reduce(Float.zero) { peak, value in
+            value.isFinite ? max(peak, abs(value)) : peak
+        }
+    }
     var low = 0
     var high = 256
     while low < high {
         let mid = (low + high) / 2
-        if maxAbs(quantizer.lines(at: mid)) <= limit { high = mid } else { low = mid + 1 }
+        let exceedsLimit = quantizer.bands.indices.contains { index in
+            let band = quantizer.bands[index]
+            let step = band.step(at: mid)
+            let peak = peaks[index]
+            if step > 0 && (peak / step).isInfinite {
+                // quantizeLine maps overflow to zero. A smaller line may still exceed the limit.
+                return quantizer.spectrum[band.range].contains { abs(quantizeLine($0, step)) > limit }
+            }
+            return quantizeLine(peak, step) > limit
+        }
+        if exceedsLimit { low = mid + 1 } else { high = mid }
     }
     return low
 }
