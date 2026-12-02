@@ -1,0 +1,33 @@
+Sources/OxideAVMP3/DSP/SIMDTransformMatrix.swift
+  s_5117d3475401fb::t_50203a9148269f 1-33
+Sources/OxideAVMP3/DecodeDSP/HybridSynthesis.swift
+  s_5117d3475401fb::t_50203a9148269f 48-49,55-60
+Sources/OxideAVMP3/Analysis/AnalysisFilterbank.swift
+  s_5117d3475401fb::t_50203a9148269f 11,24
+Tests/OxideAVMP3Tests/DecodeDSP/IMDCTTests.swift
+  s_5117d3475401fb::t_50203a9148269f 62,66-67
+Sources/OxideAVMP3/EncodingBits/GainSearch.swift
+  s_5117d3475401fb::t_ff7312758e6f8f 34
+Sources/OxideAVMP3/EncodingBits/Quantizer.swift
+  s_5117d3475401fb::t_ff7312758e6f8f 19-22,71,159-164,169-179
+Sources/OxideAVMP3/DecodeDSP/SynthesisFilterbank.swift
+  s_5117d3475401fb::t_50203a9148269f 16,21
+Tests/OxideAVMP3Tests/EncodingBits/InnerLoopTests.swift
+  s_5117d3475401fb::t_ff7312758e6f8f 105-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0d32dec86778f0f199f5597275032ae2965e9c77",
+  "prompts": {},
+  "sessions": {
+    "s_5117d3475401fb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23911-c4e5-7041-beec-ad8f7ce114c3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
