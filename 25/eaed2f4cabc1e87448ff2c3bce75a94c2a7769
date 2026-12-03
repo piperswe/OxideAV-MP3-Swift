@@ -1,0 +1,25 @@
+Tests/OxideAVMP3Tests/Integration/AudioComparison.swift
+  s_6131feee341327::t_b62c873a9f75d5 166-172,181-183
+Sources/OxideAVMP3/Container/Framing.swift
+  s_6131feee341327::t_b62c873a9f75d5 42-46
+Sources/OxideAVMP3/Tags/FrameWriter.swift
+  s_6131feee341327::t_b62c873a9f75d5 7-9
+Tests/OxideAVMP3Tests/Decoder/LowRateReferenceTests.swift
+  s_6131feee341327::t_b62c873a9f75d5 99-108,110-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "25eaed2f4cabc1e87448ff2c3bce75a94c2a7769",
+  "prompts": {},
+  "sessions": {
+    "s_6131feee341327": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c35-fea6-7a43-8a2e-5eac9902b39e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
