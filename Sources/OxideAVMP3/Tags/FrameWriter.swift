@@ -4,7 +4,9 @@ public enum MP3FrameEncodingError: Error, Equatable {
 
 extension FixedWidthInteger {
     var mpegBigEndianBytes: [UInt8] {
-        withUnsafeBytes(of: bigEndian) { Array($0) }
+        stride(from: 0, to: Self.bitWidth, by: 8).reversed().map { shift in
+            UInt8(truncatingIfNeeded: self >> shift)
+        }
     }
 }
 

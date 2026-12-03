@@ -96,23 +96,19 @@ private func alignedError(reference a: [Float], decoded b: [Float], anchor: Int,
     let x = a.map(Double.init)
     let y = b.map(Double.init)
     var best = (lag: 0, ncc: -Double.infinity)
-    x.withUnsafeBufferPointer { xp in
-        y.withUnsafeBufferPointer { yp in
-            for lag in (-6 * 576)...(6 * 576) {
-                let lo = max(anchor, -lag)
-                let hi = min(anchor + window, x.count, y.count - lag)
-                guard hi - lo > 1000 else { continue }
-                var dot = 0.0, xx = 0.0, yy = 0.0
-                for i in lo..<hi {
-                    let l = xp[i], r = yp[i + lag]
-                    dot += l * r
-                    xx += l * l
-                    yy += r * r
-                }
-                let ncc = dot / max(sqrt(xx) * sqrt(yy), 1e-30)
-                if ncc > best.ncc { best = (lag, ncc) }
-            }
+    for lag in (-6 * 576)...(6 * 576) {
+        let lo = max(anchor, -lag)
+        let hi = min(anchor + window, x.count, y.count - lag)
+        guard hi - lo > 1000 else { continue }
+        var dot = 0.0, xx = 0.0, yy = 0.0
+        for i in lo..<hi {
+            let l = x[i], r = y[i + lag]
+            dot += l * r
+            xx += l * l
+            yy += r * r
         }
+        let ncc = dot / max(sqrt(xx) * sqrt(yy), 1e-30)
+        if ncc > best.ncc { best = (lag, ncc) }
     }
     let first = max(2 * 576, -best.lag)
     let last = min(x.count - 2 * 576, y.count - best.lag)

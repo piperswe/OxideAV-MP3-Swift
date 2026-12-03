@@ -39,9 +39,11 @@ struct MPEGFraming {
         return try? MP3FrameHeader(rawValue: value | UInt32(data[offset + 3]))
     }
 
-    func matches(_ bytes: StaticString, at offset: Int) -> Bool {
-        guard offset >= 0, bytes.utf8CodeUnitCount <= end - offset else { return false }
-        return bytes.withUTF8Buffer { data[offset..<(offset + $0.count)].elementsEqual($0) }
+    func matches(_ signature: String, at offset: Int) -> Bool {
+        let bytes = signature.utf8
+        let count = bytes.count
+        guard offset >= data.startIndex, count <= end - offset else { return false }
+        return data[offset..<(offset + count)].elementsEqual(bytes)
     }
 
     func id3Length(at offset: Int, validate: Bool = true) -> Int? {

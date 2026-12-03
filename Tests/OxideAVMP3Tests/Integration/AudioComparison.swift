@@ -163,11 +163,13 @@ struct BlackBoxTools {
         let output = try run(tool, args)
         guard output.status == 0 else { throw IntegrationFailure("\(tool) failed: \(output.diagnostic)") }
         guard output.data.count.isMultiple(of: 4) else { throw IntegrationFailure("Truncated float output from \(tool)") }
-        let values = output.data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            stride(from: 0, to: raw.count, by: 4).map {
-                let bits = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: $0, as: UInt32.self))
-                return Double(max(-32768, min(32767, Float(bitPattern: bits) * 32768)))
-            }
+        let bytes = output.data
+        let values = stride(from: bytes.startIndex, to: bytes.endIndex, by: 4).map { offset in
+            let bits = UInt32(bytes[offset])
+                | (UInt32(bytes[offset + 1]) << 8)
+                | (UInt32(bytes[offset + 2]) << 16)
+                | (UInt32(bytes[offset + 3]) << 24)
+            return Double(max(-32768, min(32767, Float(bitPattern: bits) * 32768)))
         }
         return (values, output.diagnostic)
     }
@@ -176,7 +178,9 @@ struct BlackBoxTools {
         var data = Data()
         func text(_ s: String) { data.append(contentsOf: s.utf8) }
         func integer<T: FixedWidthInteger>(_ x: T) {
-            withUnsafeBytes(of: x.littleEndian) { data.append(contentsOf: $0) }
+            for shift in stride(from: 0, to: T.bitWidth, by: 8) {
+                data.append(UInt8(truncatingIfNeeded: x >> shift))
+            }
         }
         let length = UInt32(samples.count * 2)
         text("RIFF"); integer(36 + length); text("WAVEfmt ")
