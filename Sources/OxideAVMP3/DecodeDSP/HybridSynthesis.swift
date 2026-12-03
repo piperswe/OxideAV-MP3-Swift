@@ -77,45 +77,86 @@ enum HybridTransform {
 
     static func windowShort(_ blocks: [[Double]]) -> [Double] {
         var result = [Double](repeating: 0, count: 36)
-        for win in 0..<3 {
-            let start = 6 + 6 * win
-            for t in 0..<12 {
-                let value = blocks[win][t] * shortWindow[t]
-                if win > 0 && t < 6 {
-                    result[start + t] += value
-                } else {
-                    result[start + t] = value
-                }
-            }
-        }
+        for win in 0..<3 { addShortWindow(blocks[win], at: win, into: &result) }
         return result
     }
 
-    static func block(_ lines: ArraySlice<Float>, _ gc: GranuleChannel, _ subband: Int) -> [Double] {
-        let mixedLow = gc.windowSwitchingFlag && gc.mixedBlockFlag && subband < 2
-        if mixedLow || !gc.windowSwitchingFlag || gc.blockType != .short {
-            return windowLong(imdct(lines.map(Double.init)), mixedLow ? .long : gc.blockType)
+    private static func addShortWindow(_ block: [Double], at win: Int, into output: inout [Double]) {
+        let start = 6 + 6 * win
+        for t in 0..<12 {
+            let value = block[t] * shortWindow[t]
+            if win > 0 && t < 6 {
+                output[start + t] += value
+            } else {
+                output[start + t] = value
+            }
         }
-        let blocks = (0..<3).map { win in
-            imdct((0..<6).map { k in Double(lines[lines.startIndex + 3 * k + win]) })
+    }
+
+    private static let startWindow = Array(longWindow.prefix(18))
+        + Array(repeating: 1.0, count: 6) + Array(shortWindow.suffix(6))
+    private static let endWindow = Array(repeating: 0.0, count: 6) + Array(shortWindow.prefix(6))
+        + Array(repeating: 1.0, count: 6) + Array(longWindow.suffix(18))
+
+    static func block(_ lines: [Float], at base: Int, type: BlockType,
+                      into output: inout [Double], shortScratch: inout [Double]) {
+        switch type {
+        case .short:
+            for i in 0..<6 {
+                output[i] = 0
+                output[30 + i] = 0
+            }
+            for win in 0..<3 {
+                shortCosines.transform(into: &shortScratch) { Double(lines[base + 3 * $0 + win]) }
+                addShortWindow(shortScratch, at: win, into: &output)
+            }
+        case .long, .start, .end:
+            longCosines.transform(into: &output) { Double(lines[base + $0]) }
+            let window: [Double]
+            let active: Range<Int>
+            switch type {
+            case .start: (window, active) = (startWindow, 0..<30)
+            case .end: (window, active) = (endWindow, 6..<36)
+            default: (window, active) = (longWindow, 0..<36)
+            }
+            for i in active { output[i] *= window[i] }
+            for i in 0..<active.lowerBound { output[i] = 0 }
+            for i in active.upperBound..<36 { output[i] = 0 }
         }
-        return windowShort(blocks)
     }
 }
 
-func imdctGranule(_ lines: [Float], _ gc: GranuleChannel, _ state: inout IMDCTState) -> [[Float]] {
-    var output = [[Float]]()
-    output.reserveCapacity(32)
+// Keep the overlap-added samples in synthesis order: one contiguous
+// 32-subband row for each of the 18 time slots.
+func imdctTimeRows(_ lines: [Float], _ gc: GranuleChannel, _ state: inout IMDCTState)
+    -> (samples: [Double], activeSubbands: Int)
+{
+    var output = [Double](repeating: 0, count: 576)
+    var z = [Double](repeating: 0, count: 36)
+    var shortScratch = [Double](repeating: 0, count: 12)
+    let type = !gc.windowSwitchingFlag && gc.blockType == .short ? .long : gc.blockType
+    var active = 0
     for sb in 0..<32 {
         let base = 18 * sb
-        let z = HybridTransform.block(lines[base..<base + 18], gc, sb)
-        var row = [Float](repeating: 0, count: 18)
+        let blockType = gc.windowSwitchingFlag && gc.mixedBlockFlag && sb < 2 ? .long : type
+        if lines[base..<base + 18].allSatisfy({ $0 == 0 }) {
+            for i in z.indices { z[i] = 0 }
+        } else {
+            HybridTransform.block(lines, at: base, type: blockType, into: &z, shortScratch: &shortScratch)
+        }
+        var nonzero = false
         for i in 0..<18 {
             let value = Float(z[i]) + state.previous[base + i]
-            row[i] = (sb & i & 1) == 1 ? -value : value
+            output[32 * i + sb] = (sb & i & 1) == 1 ? -Double(value) : Double(value)
             state.previous[base + i] = Float(z[i + 18])
+            nonzero = nonzero || value != 0
         }
-        output.append(row)
+        if nonzero { active = sb + 1 }
     }
-    return output
+    return (output, active)
+}
+
+func imdctGranule(_ lines: [Float], _ gc: GranuleChannel, _ state: inout IMDCTState) -> [[Float]] {
+    let rows = imdctTimeRows(lines, gc, &state).samples
+    return (0..<32).map { sb in (0..<18).map { Float(rows[32 * $0 + sb]) } }
 }

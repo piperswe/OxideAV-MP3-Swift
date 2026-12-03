@@ -11,6 +11,8 @@ use std::{
     io::{Cursor, Write},
 };
 
+mod benchmark;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn drain(dec: &mut dyn Decoder, pcm: &mut fs::File, trace: &mut fs::File) -> Result<()> {
@@ -204,6 +206,7 @@ fn encode(
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
+        [op, rest @ ..] if op == "benchmark" => benchmark::run(rest),
         [op, input, pcm, trace] if op == "decode" => decode(input, pcm, trace),
         [op, input, mp3, rate, channels, kbps, setting] if op == "encode" => encode(
             input,

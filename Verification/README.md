@@ -22,6 +22,12 @@ The suite covers all nine rates, mono and stereo, tagged and free-format inputs,
 
 The Rust driver uses oxideav-mp3 0.1.4 from crates.io. Its packaged `.cargo_vcs_info.json` identifies commit `9c8508ecef43080d155950c161bd7ab0dafff345`. The crate SHA-256 is `32cac68f81027f049d176ec97dfe79738c0fe3f4ad89096b6b75abbbca982d98`. The verification lockfile pins oxideav-core 0.1.43 and the runtime dependency versions from the published codec lockfile. [Tagged source](https://github.com/OxideAV/oxideav-mp3/tree/v0.1.4)
 
+## Benchmark Rust and Swift on the same host
+
+Run `python3 Verification/benchmark.py` with Swift, Rust, and FFmpeg with libmp3lame installed. The runner builds the same release drivers as the parity suite. It measures four three-second synthetic inputs across MPEG-1, MPEG-2, and MPEG-2.5, including a dense-spectrum MPEG-1 stereo input. Encoding runs from preloaded Int16 samples to an in-memory MP3. Decoding runs from preloaded MP3 bytes through the demuxer to planar Int16 samples. The timed regions include codec initialization and flush. Fixture generation, file I/O, trace formatting, and the first warm-up pass are outside those regions.
+
+The report gives median milliseconds per stream over seven trials and the Swift-to-Rust elapsed-time ratio. The runner rotates the timing order and checks output counts. Use the parity suite to verify actual output bytes and samples. Pass `--rust` and `--swift` to use prebuilt drivers, and `--baseline` to include a second Swift release driver built with the same benchmark code against an earlier codec revision.
+
 ## Audit test origins
 
 Run `python3 Verification/coverage.py --upstream /path/to/oxideav-mp3 --details` against the pinned source. The audit compares the committed inventory with the Rust test declarations and requires a corresponding Swift test for each of the 1,169 unit and 253 integration cases. It also lists the additional Swift tests separately. Use `--report` for a progress report that permits outstanding ports. Supply `--test-list /path/to/list.txt` with the output of `swift test list` to verify SwiftPM discovered the functions. Each line in `upstream-tests.txt` identifies an original source file and test function.
