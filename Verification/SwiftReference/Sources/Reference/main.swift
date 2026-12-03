@@ -1,7 +1,7 @@
 import Foundation
 import OxideAVMP3
 
-private struct InvalidArguments: Error {}
+struct InvalidArguments: Error {}
 
 private func decode(_ input: String, pcm: String, log: String) throws {
     let demux = try MP3Demuxer(contentsOf: URL(fileURLWithPath: input))
@@ -97,7 +97,9 @@ private func encode(_ input: String, output: String, rate: Int, channels: Int, k
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-if args.count == 4, args[0] == "decode" {
+if args.first == "benchmark" {
+    try Benchmark.run(args)
+} else if args.count == 4, args[0] == "decode" {
     try decode(args[1], pcm: args[2], log: args[3])
 } else if args.count == 7, args[0] == "encode",
           let rate = Int(args[3]), let channels = Int(args[4]), let kbps = Int(args[5]) {
