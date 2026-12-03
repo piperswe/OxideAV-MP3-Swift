@@ -19,6 +19,13 @@ struct HuffmanBook: Sendable {
         var one = -1
         var symbol: Int?
     }
+    private enum Prefix: Sendable {
+        case symbol(Int, width: Int)
+        case branch(Int)
+        case invalid
+    }
+    private let prefixes: [Prefix]
+    private let prefixWidth: Int
     private let tree: [Node]
     private let maxLength: Int
 
@@ -43,17 +50,38 @@ struct HuffmanBook: Sendable {
             nodes[current].symbol = symbol
         }
         tree = nodes
+        let lookupWidth = min(maxLength, 8)
+        prefixWidth = lookupWidth
+        prefixes = (0..<(1 << lookupWidth)).map { bits in
+            var current = 0
+            for depth in 0...lookupWidth {
+                let node = nodes[current]
+                if let symbol = node.symbol { return .symbol(symbol, width: depth) }
+                if depth == lookupWidth { return .branch(current) }
+                current = bits & (1 << (lookupWidth - depth - 1)) == 0 ? node.zero : node.one
+                if current < 0 { return .invalid }
+            }
+            return .invalid
+        }
     }
 
     func decodeSymbol(_ reader: inout MainDataReader) throws -> Int {
-        var current = 0
-        for depth in 0...maxLength {
-            if let symbol = tree[current].symbol { return symbol }
-            guard depth < maxLength else { break }
-            current = reader.read(1) == 0 ? tree[current].zero : tree[current].one
-            if current < 0 {
-                _ = reader.read(maxLength - depth - 1)
-                break
+        switch prefixes[reader.peek(prefixWidth)] {
+        case .symbol(let symbol, let width):
+            reader.advance(width)
+            return symbol
+        case .invalid:
+            reader.advance(maxLength)
+        case .branch(var current):
+            reader.advance(prefixWidth)
+            for depth in prefixWidth..<maxLength {
+                let node = tree[current]
+                current = reader.readBit() == 0 ? node.zero : node.one
+                if current < 0 {
+                    reader.advance(maxLength - depth - 1)
+                    break
+                }
+                if let symbol = tree[current].symbol { return symbol }
             }
         }
         throw HuffmanDecodingError.invalidCode
@@ -85,26 +113,34 @@ func decodeHuffman(_ reader: inout MainDataReader, _ gc: GranuleChannel, _ part3
     let (first, second) = huffmanRegionBoundaries(gc, rate, version)
     var lines = Array(repeating: 0, count: 576)
     var index = 0
-    while index < 2 * gc.bigValues {
-        let table = gc.tableSelect[index < first ? 0 : (index < second ? 1 : 2)]
-        guard HuffmanBook.books.indices.contains(table), let book = HuffmanBook.books[table] else {
+    let bigEnd = 2 * gc.bigValues
+    let books = HuffmanBook.books
+    for (region, end) in [min(first, bigEnd), min(second, bigEnd), bigEnd].enumerated() where index < end {
+        let table = gc.tableSelect[region]
+        guard books.indices.contains(table), let book = books[table] else {
             throw HuffmanDecodingError.unusedTable(table)
         }
-        let symbol = try book.decodeSymbol(&reader)
-        var x = symbol / book.width
-        if x == 15 { x += reader.read(book.linbits) }
-        if x != 0 && reader.read(1) == 1 { x = -x }
-        var y = symbol % book.width
-        if y == 15 { y += reader.read(book.linbits) }
-        if y != 0 && reader.read(1) == 1 { y = -y }
-        lines[index] = x
-        lines[index + 1] = y
-        index += 2
+        if table == 0 {
+            index = end
+            continue
+        }
+        while index < end {
+            let symbol = try book.decodeSymbol(&reader)
+            var x = symbol / book.width
+            if x == 15 { x += reader.read(book.linbits) }
+            if x != 0 && reader.readBit() == 1 { x = -x }
+            var y = symbol % book.width
+            if y == 15 { y += reader.read(book.linbits) }
+            if y != 0 && reader.readBit() == 1 { y = -y }
+            lines[index] = x
+            lines[index + 1] = y
+            index += 2
+        }
     }
     while index + 4 <= 576 && reader.bitPosition < budgetEnd {
         let quad = gc.count1tableSelect ? reader.read(4) ^ 15 : try HuffmanBook.quadA.decodeSymbol(&reader)
         for shift in (0..<4).reversed() {
-            if (quad >> shift) & 1 != 0 { lines[index] = reader.read(1) == 0 ? 1 : -1 }
+            if (quad >> shift) & 1 != 0 { lines[index] = reader.readBit() == 0 ? 1 : -1 }
             index += 1
         }
     }

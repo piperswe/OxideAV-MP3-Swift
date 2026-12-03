@@ -63,9 +63,11 @@ def main():
     args = parser.parse_args()
     if args.trials < 1:
         parser.error("--trials must be positive")
-    drivers = [("Rust", args.rust or build_rust()), ("Swift", args.swift or build_swift())]
+    rust = args.rust.resolve() if args.rust else build_rust()
+    swift = args.swift.resolve() if args.swift else build_swift()
+    drivers = [("Rust", rust), ("Swift", swift)]
     if args.baseline:
-        drivers.insert(1, ("Swift baseline", args.baseline))
+        drivers.insert(1, ("Swift baseline", args.baseline.resolve()))
     labels = [f"{name} ms" for name, _ in drivers]
     print("| Workload | Operation | " + " | ".join(labels) + " | Swift / Rust |", flush=True)
     print("|" + "---|" * (3 + len(labels)), flush=True)

@@ -127,7 +127,11 @@ public final class MP3Decoder {
 
     private func decodeGranules(_ bytes: [UInt8], _ side: SideInfo, _ header: MP3FrameHeader) throws -> [[Int16]] {
         let factors = try decodeScalefactors(header, side, bytes)
-        var planes = Array(repeating: [Int16](), count: side.channels)
+        var planes = (0..<side.channels).map { _ in
+            var plane = [Int16]()
+            plane.reserveCapacity(header.samplesPerFrame)
+            return plane
+        }
         var offset = 0
         for gr in 0..<side.granuleCount {
             var spectra = [[Float]]()
@@ -136,7 +140,10 @@ public final class MP3Decoder {
                 let part2 = factors.part2Bits[gr][ch]
                 var reader = MainDataReader(bytes, bitPosition: offset + part2)
                 let quantized = try decodeHuffman(&reader, gc, max(0, gc.part23Length - part2), header.sampleRate, header.version)
-                let spectrum = requantize(quantized, gc, factors.granules[gr][ch], header.sampleRate, header.version)
+                // Trailing zero lines remain zero under the coded gain and scalefactors.
+                let lineLimit = quantized.lastIndex { $0 != 0 }.map { $0 + 1 } ?? 0
+                let spectrum = requantize(
+                    quantized, gc, factors.granules[gr][ch], header.sampleRate, header.version, lineLimit: lineLimit)
                 spectra.append(reorder(spectrum, gc, header.sampleRate, header.version))
                 offset += gc.part23Length
             }
@@ -148,8 +155,8 @@ public final class MP3Decoder {
             }
             for ch in 0..<side.channels {
                 let gc = side.granules[gr][ch]
-                let bands = imdctGranule(aliasReduce(spectra[ch], gc), gc, &imdct[ch])
-                planes[ch].append(contentsOf: synthGranule(bands, &synthesis[ch]).map(pcmFloatToInt16))
+                let (rows, active) = imdctTimeRows(aliasReduce(spectra[ch], gc), gc, &imdct[ch])
+                synthesize(rows, activeSubbands: active, &synthesis[ch], into: &planes[ch], convert: pcmFloatToInt16)
             }
         }
         return planes

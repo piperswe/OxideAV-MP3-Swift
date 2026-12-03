@@ -34,6 +34,16 @@ struct MainDataReader {
     }
 
     func peek(_ width: Int) -> Int {
+        // Common Huffman and side-info reads fit in one or two bytes.
+        let byteIndex = bitPosition >> 3
+        let offset = bitPosition & 7
+        if width > 0 && width <= 16 - offset && byteIndex < bytes.count {
+            let high = Int(bytes[byteIndex])
+            let remaining = 8 - offset - width
+            if remaining >= 0 { return (high >> remaining) & ((1 << width) - 1) }
+            let low = byteIndex + 1 < bytes.count ? Int(bytes[byteIndex + 1]) : 0
+            return (((high << 8) | low) >> (remaining + 8)) & ((1 << width) - 1)
+        }
         var position = bitPosition
         var left = width
         var value = 0
@@ -50,9 +60,25 @@ struct MainDataReader {
 
     mutating func read(_ width: Int) -> Int {
         let value = peek(width)
+        advance(width)
+        return value
+    }
+
+    @inline(__always)
+    mutating func readBit() -> Int {
+        let position = bitPosition
+        bitPosition += 1
+        let byte = position >> 3
+        guard byte < bytes.count else {
+            exhausted = true
+            return 0
+        }
+        return (Int(bytes[byte]) >> (7 - (position & 7))) & 1
+    }
+
+    mutating func advance(_ width: Int) {
         bitPosition += width
         if width > 0 && bitPosition > bitCount { exhausted = true }
-        return value
     }
 
     mutating func skipAvailable(_ width: Int) {

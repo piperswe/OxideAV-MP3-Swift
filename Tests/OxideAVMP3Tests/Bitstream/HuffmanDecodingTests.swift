@@ -322,6 +322,15 @@ final class HuffmanDecodingTests: XCTestCase {
                 XCTAssertEqual(try table.decodeSymbol(&reader), found)
                 XCTAssertEqual(reader.bitPosition, scan.bitPosition)
                 XCTAssertEqual(reader.bitPosition, code.length)
+
+                // End the codeword at the end of the buffer and start it
+                // unaligned when possible. Lookahead may pad; consuming
+                // the codeword must leave the reader unexhausted.
+                let padding = (8 - code.length % 8) % 8
+                var exact = MainDataReader(pack([(0, padding), (code.bits, code.length)]), bitPosition: padding)
+                XCTAssertEqual(try table.decodeSymbol(&exact), index)
+                XCTAssertEqual(exact.bitPosition, exact.bitCount)
+                XCTAssertFalse(exact.exhausted)
             }
         }
     }

@@ -33,9 +33,12 @@ func shortBandStarts(_ rate: Int, _ version: MPEGVersion) -> [Int] {
 
 private let magnitude43 = (0..<8207).map { pow(Float($0), Float(4) / 3) }
 
-func signedPow43(_ line: Int) -> Float {
+func signedPow43(_ line: Int) -> Float { signedPow43(line, lookup: magnitude43) }
+
+@inline(__always)
+private func signedPow43(_ line: Int, lookup: [Float]) -> Float {
     let magnitude = line.magnitude
-    let value = magnitude < magnitude43.count ? magnitude43[Int(magnitude)] : pow(Float(magnitude), Float(4) / 3)
+    let value = magnitude < lookup.count ? lookup[Int(magnitude)] : pow(Float(magnitude), Float(4) / 3)
     return line < 0 ? -value : value
 }
 
@@ -48,6 +51,7 @@ func scalefactorMultiplier(_ scale: Bool) -> Float { scale ? 1 : 0.5 }
 func requantizeLongRange(_ output: inout [Float], _ lines: [Int], _ sf: ScaleFactors,
                          _ range: Range<Int>, _ globalGain: Int, _ multiplier: Float, _ starts: [Int]) {
     let gain = exp2(Float(globalGain - 210) * 0.25)
+    let lookup = magnitude43
     for band in starts.indices {
         let lower = max(range.lowerBound, starts[band])
         let upper = min(range.upperBound, band < 21 ? starts[band + 1] : 576)
@@ -55,30 +59,36 @@ func requantizeLongRange(_ output: inout [Float], _ lines: [Int], _ sf: ScaleFac
         let scale = band < 21 ? sf.long[band] + (sf.preflag ? pretab[band] : 0) : 0
         let factor = exp2(-multiplier * Float(scale))
         for index in lower..<upper {
-            output[index] = signedPow43(lines[index]) * gain * factor
+            output[index] = signedPow43(lines[index], lookup: lookup) * gain * factor
         }
     }
 }
 
-func requantize(_ lines: [Int], _ gc: GranuleChannel, _ sf: ScaleFactors, _ rate: Int, _ version: MPEGVersion) -> [Float] {
+func requantize(
+    _ lines: [Int], _ gc: GranuleChannel, _ sf: ScaleFactors, _ rate: Int, _ version: MPEGVersion,
+    lineLimit: Int = 576
+) -> [Float] {
     var output = Array(repeating: Float.zero, count: 576)
     let gainExponent = gc.globalGain - 210
     let multiplier = scalefactorMultiplier(gc.scalefacScale)
-    let short = shortBandStarts(rate, version) + [192]
     if !gc.shortBlock || gc.mixedBlockFlag {
-        let end = gc.shortBlock ? mixedLongLines(rate, version) : 576
+        let end = gc.shortBlock ? min(lineLimit, mixedLongLines(rate, version)) : lineLimit
         requantizeLongRange(&output, lines, sf, 0..<end, gc.globalGain, multiplier, longBandStarts(rate, version))
     }
     if gc.shortBlock {
+        let short = shortBandStarts(rate, version) + [192]
         let windowGain = gc.subblockGain.map { exp2(Float(gainExponent - 8 * $0) * 0.25) }
-        for band in (gc.mixedBlockFlag ? 3 : 0)..<13 {
+        let lookup = magnitude43
+        for band in (gc.mixedBlockFlag ? 3 : 0)..<13 where 3 * short[band] < lineLimit {
             let width = short[band + 1] - short[band]
             for win in 0..<3 {
+                let first = 3 * short[band] + win * width
+                let end = min(first + width, lineLimit)
+                guard first < end else { break }
                 let scale = band < 12 ? sf.short[band][win] : 0
                 let factor = windowGain[win] * exp2(-multiplier * Float(scale))
-                let first = 3 * short[band] + win * width
-                for index in first..<first + width {
-                    output[index] = signedPow43(lines[index]) * factor
+                for index in first..<end {
+                    output[index] = signedPow43(lines[index], lookup: lookup) * factor
                 }
             }
         }

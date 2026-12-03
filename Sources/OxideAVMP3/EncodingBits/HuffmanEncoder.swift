@@ -23,31 +23,60 @@ func bigTableReach(_ index: Int) -> Int {
     return book.linbits == 0 ? book.width - 1 : 14 + (1 << book.linbits)
 }
 
-private let pairLengths: [SIMD32<Int32>] = (0..<256).map { cell in
+// Escape tables 16–23 share one codebook, as do 24–31. Sum each
+// codeword once, then add the selected table's escape bits.
+private let codebooks = selectableBigTables.filter { $0 < 16 } + [16, 24]
+private let tableProperties: [(lane: Int, reach: UInt, linbits: Int)] = (0..<32).map { index in
+    let book = index >= 24 ? 24 : (index >= 16 ? 16 : index)
+    return (codebooks.firstIndex(of: book) ?? 0, UInt(bigTableReach(index)),
+            HuffmanBook.books[index]?.linbits ?? 0)
+}
+
+private let pairLengths: [SIMD16<Int32>] = (0..<256).map { cell in
     let x = cell / 16
     let y = cell % 16
-    var lengths = SIMD32<Int32>(repeating: 0x4000)
-    for index in selectableBigTables {
+    var lengths = SIMD16<Int32>(repeating: 0x4000)
+    for (lane, index) in codebooks.enumerated() {
         guard let book = HuffmanBook.books[index], x < book.width, y < book.width else { continue }
         let length = book.entries[x * book.width + y].length
-        if length > 0 || cell == 0 { lengths[index] = Int32(length) }
+        if length > 0 || cell == 0 { lengths[lane] = Int32(length) }
     }
     return lengths
 }
 
-func regionBitsWithTable(_ lines: [Int], _ start: Int, _ end: Int, _ index: Int) -> Int? {
-    guard HuffmanBook.books.indices.contains(index), let book = HuffmanBook.books[index] else { return nil }
-    var bits = 0
-    var i = start
-    while i + 1 < min(end, lines.count) {
-        for value in lines[i...i + 1] where value != 0 {
-            bits += 1 + (value.magnitude >= 15 ? book.linbits : 0)
+/// The cheapest codeword and escape cost for a pair containing this magnitude.
+/// Sign bits are counted separately by the gain search.
+func minimumPairBits(_ magnitude: Int) -> Int {
+    let cell = min(magnitude, 15)
+    var best = Int.max
+    for index in selectableBigTables {
+        let table = tableProperties[index]
+        guard table.reach >= UInt(magnitude) else { continue }
+        let escape = magnitude >= 15 ? table.linbits : 0
+        for partner in 0..<16 {
+            let left = pairLengths[16 * cell + partner][table.lane]
+            let right = pairLengths[16 * partner + cell][table.lane]
+            let length = min(left, right)
+            if length < 0x4000 { best = min(best, Int(length) + escape) }
         }
-        let x = Int(min(lines[i].magnitude, 15))
-        let y = Int(min(lines[i + 1].magnitude, 15))
-        let length = pairLengths[x * 16 + y][index]
+    }
+    return best
+}
+
+func regionBitsWithTable(_ lines: [Int], _ start: Int, _ end: Int, _ index: Int) -> Int? {
+    guard HuffmanBook.books.indices.contains(index), HuffmanBook.books[index] != nil else { return nil }
+    let table = tableProperties[index]
+    let lengths = pairLengths
+    var bits = 0
+    let limit = min(end, lines.count)
+    var i = start
+    while i + 1 < limit {
+        let x = lines[i].magnitude
+        let y = lines[i + 1].magnitude
+        let length = lengths[Int(min(x, 15) * 16 + min(y, 15))][table.lane]
         guard length < 0x4000 else { return nil }
-        bits += Int(length)
+        bits += Int(length) + (x != 0 ? 1 : 0) + (y != 0 ? 1 : 0)
+        bits += ((x >= 15 ? 1 : 0) + (y >= 15 ? 1 : 0)) * table.linbits
         i += 2
     }
     return bits
@@ -56,24 +85,30 @@ func regionBitsWithTable(_ lines: [Int], _ start: Int, _ end: Int, _ index: Int)
 func chooseBestTableForRegion(_ lines: [Int], _ start: Int, _ end: Int) -> (Int, Int)? {
     guard end > start else { return (0, 0) }
     let limit = min(end, lines.count)
+    let costs = pairLengths
     var peak: UInt = 0
     var signs = 0
     var escapes = 0
     var i = start
-    var lengths = SIMD32<Int32>.zero
+    var lengths = SIMD16<Int32>.zero
     while i + 1 < limit {
         let x = lines[i].magnitude
         let y = lines[i + 1].magnitude
         peak = max(peak, x, y)
         signs += (x != 0 ? 1 : 0) + (y != 0 ? 1 : 0)
         escapes += (x >= 15 ? 1 : 0) + (y >= 15 ? 1 : 0)
-        lengths &+= pairLengths[Int(min(x, 15) * 16 + min(y, 15))]
+        lengths &+= costs[Int(min(x, 15) * 16 + min(y, 15))]
         i += 2
     }
     if i < limit { peak = max(peak, lines[i].magnitude) }
+    let tables = tableProperties
     var best: (Int, Int)?
-    for index in selectableBigTables where lengths[index] < 0x4000 && peak <= UInt(bigTableReach(index)) {
-        let bits = Int(lengths[index]) + escapes * HuffmanBook.books[index]!.linbits + signs
+    for index in selectableBigTables {
+        let table = tables[index]
+        guard peak <= table.reach else { continue }
+        let length = lengths[table.lane]
+        guard length < 0x4000 else { continue }
+        let bits = Int(length) + escapes * table.linbits + signs
         if bits < (best?.1 ?? .max) { best = (index, bits) }
     }
     return best
@@ -96,9 +131,19 @@ func count1Bits(_ lines: [Int], _ start: Int, _ end: Int, _ tableB: Bool) -> Int
 }
 
 func chooseBestCount1Table(_ lines: [Int], _ start: Int, _ end: Int) -> (Bool, Int) {
-    let a = count1Bits(lines, start, end, false)
-    let b = count1Bits(lines, start, end, true)
-    return b < a ? (true, b) : (false, a)
+    let limit = min(end, lines.count)
+    let quads = HuffmanBook.quads
+    var codeBits = 0
+    var signs = 0
+    var i = start
+    while i + 4 <= limit {
+        let pattern = quadPattern(lines, i)
+        codeBits += quads[pattern].length
+        signs += pattern.nonzeroBitCount
+        i += 4
+    }
+    let fixedBits = i - start
+    return fixedBits < codeBits ? (true, fixedBits + signs) : (false, codeBits + signs)
 }
 
 func encoderRegionBoundaries(_ gc: GranuleChannel, _ pairs: Int, _ rate: Int, _ version: MPEGVersion) -> (Int, Int)
